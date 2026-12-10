@@ -133,3 +133,25 @@ variable "managed_rule_group_statement_rules" {
     SizeRestrictions_BODY to "count" while the rest of the group keeps blocking.
   EOT
 }
+
+variable "rate_based_statement_rules" {
+  type        = any
+  default     = []
+  description = <<-EOT
+    Rate-based rules aggregated by source IP.
+
+    Supported per-rule keys:
+      name, priority,
+      action (block | count),
+      statement = {
+        limit,
+        host (optional),
+        uri_path (optional, prefix match),
+        method (optional)
+      },
+      visibility_config
+
+    The evaluation window is 300 seconds.
+    Multiple scope-down conditions are combined using AND.
+  EOT
+}

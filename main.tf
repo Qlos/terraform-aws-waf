@@ -376,4 +376,140 @@ resource "aws_wafv2_web_acl" "default" {
       }
     }
   }
+
+  dynamic "rule" {
+    for_each = {
+      for rule in var.rate_based_statement_rules :
+      rule.name => rule
+    }
+
+    content {
+      name     = rule.value.name
+      priority = rule.value.priority
+
+      action {
+        dynamic "block" {
+          for_each = rule.value.action == "block" ? [1] : []
+          content {}
+        }
+
+        dynamic "count" {
+          for_each = rule.value.action == "count" ? [1] : []
+          content {}
+        }
+      }
+
+      statement {
+        rate_based_statement {
+          limit              = rule.value.statement.limit
+          aggregate_key_type = "IP"
+
+          dynamic "scope_down_statement" {
+            for_each = length([
+              for field in ["host", "uri_path", "method"] :
+              field if try(rule.value.statement[field], null) != null
+            ]) > 0 ? [1] : []
+
+            content {
+              dynamic "byte_match_statement" {
+                for_each = length([
+                  for field in ["host", "uri_path", "method"] :
+                  field if try(rule.value.statement[field], null) != null
+                  ]) == 1 ? {
+                  for field in ["host", "uri_path", "method"] :
+                  field => rule.value.statement[field]
+                  if try(rule.value.statement[field], null) != null
+                } : {}
+
+                content {
+                  positional_constraint = byte_match_statement.key == "uri_path" ? "STARTS_WITH" : "EXACTLY"
+                  search_string         = byte_match_statement.value
+
+                  field_to_match {
+                    dynamic "single_header" {
+                      for_each = byte_match_statement.key == "host" ? [1] : []
+                      content {
+                        name = "host"
+                      }
+                    }
+
+                    dynamic "uri_path" {
+                      for_each = byte_match_statement.key == "uri_path" ? [1] : []
+                      content {}
+                    }
+
+                    dynamic "method" {
+                      for_each = byte_match_statement.key == "method" ? [1] : []
+                      content {}
+                    }
+                  }
+
+                  text_transformation {
+                    priority = 0
+                    type     = byte_match_statement.key == "method" ? "NONE" : "LOWERCASE"
+                  }
+                }
+              }
+
+              dynamic "and_statement" {
+                for_each = length([
+                  for field in ["host", "uri_path", "method"] :
+                  field if try(rule.value.statement[field], null) != null
+                ]) > 1 ? [1] : []
+
+                content {
+                  dynamic "statement" {
+                    for_each = {
+                      for field in ["host", "uri_path", "method"] :
+                      field => rule.value.statement[field]
+                      if try(rule.value.statement[field], null) != null
+                    }
+
+                    iterator = condition
+
+                    content {
+                      byte_match_statement {
+                        positional_constraint = condition.key == "uri_path" ? "STARTS_WITH" : "EXACTLY"
+                        search_string         = condition.value
+
+                        field_to_match {
+                          dynamic "single_header" {
+                            for_each = condition.key == "host" ? [1] : []
+                            content {
+                              name = "host"
+                            }
+                          }
+
+                          dynamic "uri_path" {
+                            for_each = condition.key == "uri_path" ? [1] : []
+                            content {}
+                          }
+
+                          dynamic "method" {
+                            for_each = condition.key == "method" ? [1] : []
+                            content {}
+                          }
+                        }
+
+                        text_transformation {
+                          priority = 0
+                          type     = condition.key == "method" ? "NONE" : "LOWERCASE"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      visibility_config {
+        cloudwatch_metrics_enabled = lookup(rule.value.visibility_config, "cloudwatch_metrics_enabled", true)
+        metric_name                = rule.value.visibility_config.metric_name
+        sampled_requests_enabled   = lookup(rule.value.visibility_config, "sampled_requests_enabled", true)
+      }
+    }
+  }
 }

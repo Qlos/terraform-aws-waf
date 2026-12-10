@@ -169,3 +169,21 @@ module "waf" {
   ]
 }
 ```
+
+## Rate-based rules
+
+The module supports rate limiting by source IP over a five-minute
+evaluation window.
+
+Optional scope-down conditions:
+- host: exact hostname match
+- uri_path: URI path prefix
+- method: HTTP method
+
+Multiple conditions are combined using AND.
+
+Supported actions: count and block.
+The default value is an empty list, preserving backward compatibility.
+
+Rate-based rules must be evaluated before terminating allow rules
+that would otherwise bypass rate limiting.
